@@ -208,7 +208,38 @@ class AlexaAccount:
         setter = getattr(state, "country_specific_data", None)
         if setter is None:
             raise AlexaError("This aioamazondevices version cannot select the Amazon site.")
-        setter(normalize_site(site))
+        site_url = normalize_site(site)
+        setter(site_url)
+        AlexaAccount._localize_oauth_url(api, site_url)
+
+    @staticmethod
+    def _localize_oauth_url(api: AmazonEchoApi, site_url: str) -> None:
+        """Make the sign-in URL valid on a non-.com site.
+
+        The library always builds it with ``openid.return_to=https://www.amazon.com/...`` and
+        ``openid.assoc_handle=amzn_dp_project_dee_ios``; amazon.es answers 404 to that. It
+        needs the return address on its own domain and the handle suffixed with the country
+        (``amzn_dp_project_dee_ios_es``), checked against amazon.es on 2026-12-08.
+        """
+        if site_url.endswith("amazon.com"):
+            return
+        login = getattr(api, "login", None)
+        original = getattr(login, "_build_oauth_url", None)
+        if original is None:
+            raise AlexaError("This aioamazondevices version cannot select the Amazon site.")
+        country = site_url.rsplit(".", 1)[-1]
+        handle = "amzn_dp_project_dee_ios"
+
+        def build(*args: Any, **kwargs: Any) -> Any:
+            url = original(*args, **kwargs)
+            text = str(url)
+            text = text.replace("return_to=https://www.amazon.com/", f"return_to={site_url}/")
+            text = text.replace(f"assoc_handle={handle}&", f"assoc_handle={handle}_{country}&")
+            if text.endswith(f"assoc_handle={handle}"):
+                text += f"_{country}"
+            return type(url)(text, encoded=True) if hasattr(url, "human_repr") else text
+
+        login._build_oauth_url = build
 
     def _persist(self) -> None:
         """Save the session when the library changed it (it refreshes tokens in place)."""
