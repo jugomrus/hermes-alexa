@@ -1,9 +1,13 @@
 import asyncio
 import json
 import logging
+import os
+import stat
 from types import SimpleNamespace
 
 import pytest
+
+from aioamazondevices.structures import AmazonSaveDataConfig
 
 from hermes_alexa_bridge.amazon import AlexaAccount, AlexaError, NotLoggedIn, pick_device
 
@@ -147,3 +151,42 @@ async def test_skill_device_unknown_when_history_has_nothing_recent(tmp_path):
     with pytest.raises(AlexaError, match="which Echo"):
         await acc.resolve_skill_device("echo-abc", since_ms=500_000)
     assert not (tmp_path / "skill-devices.json").exists()
+
+
+@pytest.mark.parametrize("given, site", [
+    ("es", "https://www.amazon.es"), ("amazon.es", "https://www.amazon.es"),
+    ("https://www.amazon.es/", "https://www.amazon.es"), ("ES", "https://www.amazon.es"),
+    ("com", "https://www.amazon.com"), ("uk", "https://www.amazon.co.uk"),
+])
+def test_normalize_site(given, site):
+    from hermes_alexa_bridge.amazon import normalize_site
+
+    assert normalize_site(given) == site
+
+
+def test_normalize_site_rejects_garbage():
+    from hermes_alexa_bridge.amazon import normalize_site
+
+    with pytest.raises(AlexaError):
+        normalize_site("es; rm -rf /")
+
+
+def test_select_site_sets_the_library_country_to_spain():
+    from aioamazondevices.api import AmazonEchoApi
+
+    api = AmazonEchoApi(None, "a@b.c", "", save_data=AmazonSaveDataConfig(path="."))
+    AlexaAccount._select_site(api, "es")
+    state = api._session_state_data
+    assert (state.domain, state.country_code) == ("es", "es")
+    assert str(state.retail_site_url) == "https://www.amazon.es"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+async def test_session_files_are_private(tmp_path):
+    acc = account_with(FakeApi(), tmp_path / "data")
+    acc._email = "me@example.com"
+    acc._login_data["access_token"] = "new"
+    await acc.speak("Hola")
+    mode = lambda p: stat.S_IMODE(p.stat().st_mode)  # noqa: E731
+    assert mode(tmp_path / "data") == 0o700
+    assert mode(tmp_path / "data" / "login-data.json") == 0o600

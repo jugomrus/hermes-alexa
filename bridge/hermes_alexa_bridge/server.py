@@ -19,7 +19,8 @@ from typing import Any, Awaitable, Callable
 from aiohttp import ClientSession, web
 
 from . import __version__
-from .amazon import LIB_VERSION, AlexaAccount, AlexaError, NotLoggedIn
+from .amazon import (LIB_VERSION, AlexaAccount, AlexaError, NotLoggedIn, secure_dir,
+                     write_private)
 
 TOKEN_FILE = "bridge-token"
 STATE_FILE = "bridge.json"
@@ -35,10 +36,12 @@ Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 def load_or_create_token(data_dir: Path) -> str:
     path = Path(data_dir) / TOKEN_FILE
     if path.exists():
+        if os.name != "nt":
+            os.chmod(path, 0o600)  # tighten a token created by an older version
         return path.read_text(encoding="utf-8").strip()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    secure_dir(path.parent)
     token = secrets.token_urlsafe(32)
-    path.write_text(token, encoding="utf-8")
+    write_private(path, token)
     return token
 
 

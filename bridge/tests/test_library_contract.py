@@ -29,3 +29,11 @@ def test_action_signatures_we_call():
     assert params(AmazonEchoApi.call_alexa_text_command) == ["device", "text_command"]
     assert params(AmazonEchoApi.set_device_volume) == ["device", "volume"]
     assert params(AmazonEchoApi.call_routine) == ["routine_name"]
+
+
+def test_site_selection_internals():
+    from aioamazondevices.http_wrapper import AmazonSessionStateData
+
+    assert "_session_state_data" in inspect.getsource(AmazonEchoApi.__init__)
+    assert list(inspect.signature(AmazonSessionStateData.country_specific_data).parameters) == [
+        "self", "login_site"]

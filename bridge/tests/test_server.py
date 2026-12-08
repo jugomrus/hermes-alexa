@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import os
+
 import pytest
 
 from hermes_alexa_bridge.amazon import AlexaError, NotLoggedIn
@@ -105,3 +107,15 @@ async def test_resolve_skill_device(client):
     bad = await client.post("/skill-device", json={"alexa_device": "echo-abc", "since_ms": "ontem"},
                             headers=AUTH)
     assert bad.status == 400
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_token_file_is_private_and_tightened(tmp_path):
+    import stat
+
+    load_or_create_token(tmp_path / "d")
+    token = tmp_path / "d" / "bridge-token"
+    assert stat.S_IMODE(token.stat().st_mode) == 0o600
+    token.chmod(0o644)
+    load_or_create_token(tmp_path / "d")
+    assert stat.S_IMODE(token.stat().st_mode) == 0o600
