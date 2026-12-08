@@ -9,7 +9,7 @@ description: >
   ("Alexa, ask Hermes...") through your own Alexa skill, with the answer on the same
   Echo; and from any Hermes channel make your Echo speak or announce, give Alexa
   commands (lights, timers, music, routines) and set its volume. A small local bridge
-  (Python 3.13, installed by `hermes alexa setup`) keeps your Amazon session.
+  (Python >= 3.13, installed by `hermes alexa setup`) keeps your Amazon session.
 requires_hermes: ">=0.21.6"
 provides_tools:
   - alexa_speak

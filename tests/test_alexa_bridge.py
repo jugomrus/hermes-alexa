@@ -74,10 +74,47 @@ def test_install_creates_a_313_venv_then_installs_the_bridge(data_dir, monkeypat
     assert commands[1][-1] == str(b.BRIDGE_SOURCE)
 
 
-def test_install_without_uv_explains(data_dir, monkeypatch):
+def test_install_without_uv_falls_back_to_stdlib_venv_and_pip(data_dir, monkeypatch):
     monkeypatch.setattr(b, "find_uv", lambda: None)
-    with pytest.raises(b.BridgeError, match="uv is required"):
+    monkeypatch.setattr(b, "MIN_BRIDGE_PYTHON", (3, 0))  # the test runner may be < 3.13
+    commands = []
+    b.install(run=lambda cmd, **kw: commands.append(cmd))
+    assert commands[0] == [b.sys.executable, "-m", "venv", str(data_dir / "venv")]
+    assert commands[1] == [str(b.venv_python(data_dir)), "-m", "pip", "install", "--upgrade",
+                           str(b.BRIDGE_SOURCE)]
+
+
+def test_install_on_android_ignores_uv(data_dir, monkeypatch):
+    monkeypatch.setattr(b, "find_uv", lambda: "uv")
+    monkeypatch.setattr(b.sys, "platform", "android")
+    monkeypatch.setattr(b, "MIN_BRIDGE_PYTHON", (3, 0))
+    commands = []
+    b.install(run=lambda cmd, **kw: commands.append(cmd))
+    assert commands[0][1:3] == ["-m", "venv"]
+    assert all(c[0] != "uv" for c in commands)
+
+
+def test_install_without_uv_on_old_python_explains(data_dir, monkeypatch):
+    monkeypatch.setattr(b, "find_uv", lambda: None)
+    monkeypatch.setattr(b, "MIN_BRIDGE_PYTHON", (99, 0))
+    with pytest.raises(b.BridgeError, match="Python >= 3.13"):
         b.install(run=pytest.fail)
+
+
+@pytest.mark.skipif(b.os.name == "nt", reason="POSIX permissions")
+def test_data_dir_and_log_are_private(data_dir, monkeypatch):
+    import stat
+
+    fake_venv(data_dir)
+    b.secure_dir(data_dir)
+    login = data_dir / "login-data.json"
+    login.write_text("{}")
+    login.chmod(0o644)
+    b.BridgeClient().start(popen=lambda *a, **k: None)
+    mode = lambda p: stat.S_IMODE(p.stat().st_mode)  # noqa: E731
+    assert mode(data_dir) == 0o700
+    assert mode(data_dir / "bridge.log") == 0o600
+    assert mode(login) == 0o600
 
 
 @pytest.mark.parametrize("chat_id, fields", [

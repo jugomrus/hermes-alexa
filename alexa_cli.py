@@ -12,11 +12,12 @@ def setup_cli(parser) -> None:
                         choices=["setup", "login", "status", "start", "stop", "say"])
     parser.add_argument("text", nargs="?", help="For `say`: what the Echo should say")
     parser.add_argument("--device", help="Echo name (default: the only one)")
+    parser.add_argument("--site", help="For `login`/`setup`: Amazon site, e.g. es for amazon.es")
     parser.add_argument("--announce", action="store_true", help="For `say`: chime first")
 
 
 def _setup(args) -> None:
-    print("Installing the Alexa bridge (Python 3.13 venv, via uv)...")
+    print("Installing the Alexa bridge (Python >= 3.13 venv; uv if available, else python -m venv)...")
     try:
         bridge.install()
     except subprocess.CalledProcessError as exc:
@@ -30,7 +31,7 @@ def _setup(args) -> None:
 
 
 def _login(args) -> None:
-    if bridge.run_login() != 0:
+    if bridge.run_login(site=getattr(args, "site", None)) != 0:
         raise bridge.BridgeError("Amazon login failed.")
     client = bridge.BridgeClient()
     if client.health():

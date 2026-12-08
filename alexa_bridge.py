@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ PLUGIN_DIR = Path(__file__).resolve().parent
 BRIDGE_SOURCE = PLUGIN_DIR / "bridge"
 DEFAULT_PORT = 8795
 START_TIMEOUT_S = 25.0
+MIN_BRIDGE_PYTHON = (3, 13)
 
 
 class BridgeError(Exception):
@@ -68,18 +70,54 @@ def find_uv() -> str | None:
         return None
 
 
+def _use_uv() -> str | None:
+    """The uv to build the bridge venv with, or None to fall back to ``python -m venv``.
+
+    uv has no Android (Termux) Python builds, so there the stdlib venv is always used.
+    """
+    if sys.platform == "android":
+        return None
+    return find_uv()
+
+
+def secure_dir(path: Path) -> None:
+    """Create ``path`` private to the user (POSIX; no-op permissions on Windows)."""
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(path, 0o700)
+
+
+def secure_file(path: Path) -> None:
+    """Restrict an existing secrets file to its owner (POSIX; no-op on Windows)."""
+    if os.name != "nt" and path.exists():
+        os.chmod(path, 0o600)
+
+
 def install(run=subprocess.run) -> Path:
-    """Create the bridge venv (Python 3.13, via uv) and install the bridge into it."""
-    uv = find_uv()
-    if not uv:
-        raise BridgeError("uv is required to install the bridge: https://docs.astral.sh/uv/")
+    """Create the bridge venv and install the bridge into it.
+
+    With uv: a Python 3.13 venv. Without uv (or on Android/Termux): ``sys.executable -m venv``
+    using whatever Python runs Hermes (the bridge needs >= 3.13), then pip.
+    """
+    uv = _use_uv()
     base = data_dir()
-    base.mkdir(parents=True, exist_ok=True)
+    secure_dir(base)
     py = venv_python(base)
     env = _clean_env()
+    if uv:
+        if not py.exists():
+            run([uv, "venv", "--python", "3.13", str(base / "venv")], check=True, env=env)
+        run([uv, "pip", "install", "--python", str(py), "--upgrade", str(BRIDGE_SOURCE)],
+            check=True, env=env)
+        return py
+    if sys.version_info[:2] < MIN_BRIDGE_PYTHON:
+        raise BridgeError(
+            f"The bridge needs Python >= 3.13 and uv was not found (this is Python "
+            f"{sys.version_info.major}.{sys.version_info.minor}). Install uv: "
+            "https://docs.astral.sh/uv/")
     if not py.exists():
-        run([uv, "venv", "--python", "3.13", str(base / "venv")], check=True, env=env)
-    run([uv, "pip", "install", "--python", str(py), "--upgrade", str(BRIDGE_SOURCE)],
+        run([sys.executable, "-m", "venv", str(base / "venv")], check=True, env=env)
+    run([str(py), "-m", "pip", "install", "--upgrade", str(BRIDGE_SOURCE)],
         check=True, env=env)
     return py
 
@@ -124,7 +162,13 @@ class BridgeClient:
     def start(self, popen=subprocess.Popen) -> None:
         if not venv_python(self.base).exists():
             raise BridgeError("The Alexa bridge is not installed. Run: hermes alexa setup")
-        log = open(self.base / "bridge.log", "ab")  # noqa: SIM115 - handed to the child
+        secure_dir(self.base)
+        log_path = self.base / "bridge.log"
+        fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        secure_file(log_path)  # also tighten a log created by an older version
+        secure_file(self.base / "login-data.json")
+        secure_file(self.base / "bridge-token")
+        log = os.fdopen(fd, "ab")  # noqa: SIM115 - handed to the child
         kwargs: dict[str, Any] = {"stdout": log, "stderr": subprocess.STDOUT,
                                   "stdin": subprocess.DEVNULL, "cwd": str(self.base),
                                   "env": _clean_env()}
@@ -156,13 +200,19 @@ class BridgeClient:
         return True
 
 
-def run_login(run=subprocess.run) -> int:
-    """Interactive Amazon login in the foreground (asks for password and 2FA code)."""
+def run_login(run=subprocess.run, site: str | None = None) -> int:
+    """Interactive Amazon login in the foreground (asks for password and 2FA code).
+
+    ``site`` (e.g. ``es`` or ``amazon.es``) overrides ``HERMES_ALEXA_SITE``; with neither,
+    the login asks for it.
+    """
     py = venv_python()
     if not py.exists():
         raise BridgeError("Install the bridge first: hermes alexa setup")
-    result = run([str(py), "-I", "-m", "hermes_alexa_bridge", "login",
-                  "--data-dir", str(data_dir())], env=_clean_env())
+    cmd = [str(py), "-I", "-m", "hermes_alexa_bridge", "login", "--data-dir", str(data_dir())]
+    if site:
+        cmd += ["--site", site]
+    result = run(cmd, env=_clean_env())
     return result.returncode
 
 
