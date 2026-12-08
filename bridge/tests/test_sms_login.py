@@ -93,6 +93,28 @@ def test_chooser_password_sms_code_flow():
                       "domain": "amazon.es"}
 
 
+CVF = ('<html><title>Amazon</title><form id="verification-code-form" '
+       'action="/ap/cvf/approval/verifyOtp" method="post">'
+       '<input name="otpCode" id="input-box-otp" type="tel">'
+       '<input name="otpCodeHidden" type="hidden"><input name="arb" type="hidden" value="A1">'
+       '</form><form id="resend-approval-form" action="/ap/cvf/approval/resend" method="post">'
+       '<input name="isResend" type="hidden" value="1"></form></html>')
+
+
+def test_cvf_verification_page_after_password():
+    login = FakeLogin(CHOOSER, [(PASSWORD, BASE), (CVF, BASE), ("<html></html>", DONE)])
+
+    async def ask():
+        return "424242"
+
+    sms_login.install(login, ask)
+    result = run(login._login_mode_interactive_oauth(""))
+    last = login._http_wrapper.sent[-1]
+    assert last["otpCode"] == "424242" and last["otpCodeHidden"] == "424242"
+    assert last["arb"] == "A1" and "isResend" not in last
+    assert result["authorization_code"] == "AUTH123"
+
+
 def test_authenticator_code_given_up_front_is_used():
     login = FakeLogin(OTP, [("<html></html>", DONE)])
 

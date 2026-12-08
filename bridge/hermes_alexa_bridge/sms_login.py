@@ -25,6 +25,7 @@ from yarl import URL
 _LOGGER = logging.getLogger(__name__)
 
 OTP_INPUT_ID = "auth-mfa-otpcode"
+CVF_FORM_ID = "verification-code-form"
 PASSWORD_CHOICE_FORM_ID = "sign_in_with_password_form"
 SELECT_DEVICE_FORM_IDS = ("auth-select-device-form", "auth-mfa-form")
 SELECT_DEVICE_RADIO = "otpDeviceContext"
@@ -96,6 +97,8 @@ def install(login: Any, ask_code: AskCode, debug_dir: Path | None = None,
             pw_field = soup.find("input", {"name": "password"})
             chooser = soup.find("form", id=PASSWORD_CHOICE_FORM_ID)
             otp_field = soup.find("input", id=OTP_INPUT_ID)
+            cvf_form = soup.find("form", id=CVF_FORM_ID)
+            cvf_field = cvf_form.find("input", {"name": "otpCode"}) if cvf_form is not None else None
             device_form = next((f for f in (soup.find("form", id=i) for i in SELECT_DEVICE_FORM_IDS)
                                 if f is not None and f.find("input", {"name": SELECT_DEVICE_RADIO})),
                                None)
@@ -123,6 +126,14 @@ def install(login: Any, ask_code: AskCode, debug_dir: Path | None = None,
                 soup, url = await _submit(login, url, otp_field.find_parent("form"),
                                           {"otpCode": code, "mfaSubmit": "Submit",
                                            "rememberDevice": "false"})
+                sent_code = True
+            elif cvf_field is not None and not sent_code:
+                # "Verify it's you" page (/ap/cvf/approval/verifyOtp): the SMS is already sent.
+                code = otp_code.strip() or (await ask_code()).strip()
+                if not code:
+                    raise SmsLoginUnsupported("No code entered")
+                soup, url = await _submit(login, url, cvf_form,
+                                          {"otpCode": code, "otpCodeHidden": code})
                 sent_code = True
             else:
                 break
