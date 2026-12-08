@@ -49,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # aioamazondevices logs the registered device (tokens, private key, cookies) at INFO.
+    logging.getLogger("aioamazondevices").setLevel(logging.WARNING)
 
     if args.command == "serve":
         serve(args.data_dir, args.port)
