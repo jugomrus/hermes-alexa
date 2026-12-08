@@ -2,96 +2,123 @@ import asyncio
 
 import pytest
 from bs4 import BeautifulSoup
+from yarl import URL
 
 from hermes_alexa_bridge import sms_login
 
-OTP_PAGE = '<html><title>2SV</title><form id="auth-mfa-form" action="/ap/signin" method="post">' \
-           '<input name="otpCode" id="auth-mfa-otpcode"></form></html>'
-SELECT_PAGE = '<html><title>Pick</title><form id="auth-select-device-form" action="/ap/send" ' \
-              'method="post"><input type="radio" name="otpDeviceContext" value="aaa, TOTP">' \
-              '<input type="radio" name="otpDeviceContext" value="bbb, SMS"></form></html>'
+BASE = "https://www.amazon.es/ap/signin"
+DONE = "https://www.amazon.es/ap/maplanding?openid.oa2.authorization_code=AUTH123"
+CHOOSER = ('<html><title>Sign in</title><form id="signin-with-otp-form" action="/ap/signin" '
+           'method="post"><input type="hidden" name="appAction" value="SIGNIN_OTP_COLLECT"></form>'
+           '<form id="sign_in_with_password_form" action="/ap/signin" method="post">'
+           '<input type="hidden" name="appAction" value="SIGNIN_PWD_COLLECT"></form></html>')
+PASSWORD = ('<html><form name="signIn" action="/ap/signin" method="post">'
+            '<input type="hidden" name="email" value="x"><input type="password" name="password">'
+            '</form></html>')
+SELECT = ('<html><form id="auth-select-device-form" action="/ap/send" method="post">'
+          '<input type="radio" name="otpDeviceContext" value="aaa, TOTP">'
+          '<input type="radio" name="otpDeviceContext" value="bbb, SMS"></form></html>')
+OTP = ('<html><form id="auth-mfa-form" action="/ap/signin" method="post">'
+       '<input name="otpCode" id="auth-mfa-otpcode"></form></html>')
 
 
-class FakeResp:
+class Resp:
     def __init__(self, url):
-        self.url = url
+        self.url = URL(url)
 
 
-class FakeWrapper:
+class Wrapper:
     def __init__(self, pages):
-        self.pages = list(pages)
+        self.pages = list(pages)  # (html, url) returned for each request
         self.sent = []
 
     async def session_request(self, method=None, url=None, input_data=None):
         self.sent.append(dict(input_data or {}))
-        return BeautifulSoup(self.pages.pop(0) if self.pages else "<html></html>", "html.parser"), FakeResp(url)
+        html, next_url = self.pages.pop(0)
+        return BeautifulSoup(html, "html.parser"), Resp(next_url)
+
+
+class State:
+    login_password = "secret"
+    domain = "amazon.es"
 
 
 class FakeLogin:
-    def __init__(self, first_page, later_pages=()):
+    def __init__(self, first_page, pages):
         self.first_page = first_page
-        self._http_wrapper = FakeWrapper(later_pages)
+        self._http_wrapper = Wrapper(pages)
+        self._session_state_data = State()
 
-    async def _oauth_login(self, *a, **k):
-        return "https://www.amazon.es/ap/signin", BeautifulSoup(self.first_page, "html.parser")
+    def _create_code_verifier(self):
+        return b"verifier"
 
-    def _get_inputs_from_soup(self, soup):
-        return {}
+    async def _oauth_login(self, verifier):
+        return URL(BASE), BeautifulSoup(self.first_page, "html.parser")
 
-    def _get_request_from_soup(self, soup, url):
-        return "post", url
+    def _check_login_error(self, soup):
+        if soup.find(id="auth-error-message-box"):
+            raise RuntimeError("amazon error")
 
-    async def run_library_step(self, otp):
-        # what _login_mode_interactive_oauth does after _oauth_login
-        await self._oauth_login()
-        await self._http_wrapper.session_request(input_data={"otpCode": otp, "mfaSubmit": "Submit"})
+    def _extract_code_from_url(self, url):
+        code = url.query.get("openid.oa2.authorization_code")
+        if code is None:
+            raise RuntimeError("no code")
+        return code
+
+    async def _login_mode_interactive_oauth(self, otp):
+        raise AssertionError("should be replaced")
 
 
 def run(coro):
     return asyncio.run(coro)
 
 
-def test_code_asked_after_password_and_injected():
-    login = FakeLogin(OTP_PAGE)
+def test_chooser_password_sms_code_flow():
+    login = FakeLogin(CHOOSER, [(PASSWORD, BASE), (SELECT, BASE), (OTP, BASE), ("<html></html>", DONE)])
     asked = []
 
     async def ask():
-        asked.append(True)
+        asked.append(1)
         return " 123456 "
 
     sms_login.install(login, ask)
-    run(login.run_library_step(""))
-    assert asked == [True]
-    assert login._http_wrapper.sent[-1]["otpCode"] == "123456"
+    result = run(login._login_mode_interactive_oauth(""))
+    sent = login._http_wrapper.sent
+    assert sent[0]["appAction"] == "SIGNIN_PWD_COLLECT"
+    assert sent[1]["password"] == "secret" and sent[1]["email"] == "x"
+    assert sent[2]["otpDeviceContext"] == "bbb, SMS"
+    assert sent[3]["otpCode"] == "123456"
+    assert asked == [1]
+    assert result == {"authorization_code": "AUTH123", "code_verifier": b"verifier",
+                      "domain": "amazon.es"}
 
 
-def test_select_device_page_picks_sms():
-    login = FakeLogin(SELECT_PAGE, [OTP_PAGE])
+def test_authenticator_code_given_up_front_is_used():
+    login = FakeLogin(OTP, [("<html></html>", DONE)])
 
     async def ask():
-        return "654321"
+        raise AssertionError("must not ask")
 
-    sms_login.install(login, ask)
-    run(login.run_library_step(""))
-    assert login._http_wrapper.sent[0]["otpDeviceContext"] == "bbb, SMS"
-    assert login._http_wrapper.sent[-1]["otpCode"] == "654321"
+    sms_login.install(login, ask, otp_code="999111")
+    run(login._login_mode_interactive_oauth(""))
+    assert login._http_wrapper.sent[0]["otpCode"] == "999111"
 
 
 def test_unexpected_page_raises_and_saves(tmp_path):
-    login = FakeLogin("<html><title>Captcha</title></html>")
+    login = FakeLogin("<html><title>Captcha</title></html>", [])
 
     async def ask():
         return "1"
 
     sms_login.install(login, ask, debug_dir=tmp_path)
     with pytest.raises(sms_login.SmsLoginUnsupported, match="Captcha"):
-        run(login.run_library_step(""))
+        run(login._login_mode_interactive_oauth(""))
     assert (tmp_path / "login-unexpected-page.html").exists()
 
 
 def test_library_still_has_the_hooked_attributes():
     from aioamazondevices.login import AmazonLogin
 
-    for name in ("_oauth_login", "_get_inputs_from_soup", "_get_request_from_soup",
-                 "_login_mode_interactive_oauth"):
+    for name in ("_oauth_login", "_create_code_verifier", "_check_login_error",
+                 "_extract_code_from_url", "_login_mode_interactive_oauth"):
         assert hasattr(AmazonLogin, name)

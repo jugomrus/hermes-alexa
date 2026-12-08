@@ -185,10 +185,10 @@ class AlexaAccount:
         api = self._new_api(session, email, password, None)
         if site:
             self._select_site(api, site)
-        if not otp_code and ask_code is not None:
+        if ask_code is not None:
             from .sms_login import install as install_sms_login
 
-            install_sms_login(api.login, ask_code, debug_dir=self.data_dir)
+            install_sms_login(api.login, ask_code, debug_dir=self.data_dir, otp_code=otp_code)
         self._login_data = await api.login.login_mode_interactive(otp_code)
         self._email, self._api = email, api
         self._persist()

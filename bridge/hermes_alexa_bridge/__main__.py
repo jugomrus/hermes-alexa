@@ -33,7 +33,7 @@ async def _login(data_dir: Path, site: str | None = None) -> int:
     account = AlexaAccount(data_dir)
     async with ClientSession() as session:
         await account.login_interactive(session, email, password, otp, site=site or None,
-                                        ask_code=None if otp else ask_code_from_terminal)
+                                        ask_code=ask_code_from_terminal)
         print(f"Logged in to {account.site}. Echo devices:")
         for d in account.devices():
             print(f"  - {d.name} ({d.model}, {'online' if d.online else 'offline'})")

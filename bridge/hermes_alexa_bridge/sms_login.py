@@ -1,36 +1,42 @@
-"""Deferred one-time code for Amazon accounts whose 2-step verification uses SMS.
+"""Amazon sign-in that copes with SMS codes and the 'choose how to sign in' page.
 
-aioamazondevices 17.2.11 takes the OTP up front (``login_mode_interactive(otp_code)``) and
-only types it in once Amazon shows the code page. That suits authenticator apps, but an SMS
-code is only sent after the password is accepted. This module hooks the library's login
-object so the code is asked for at the moment Amazon shows that page.
+aioamazondevices 17.2.11 expects exactly: email page -> password page -> authenticator code
+page, and takes the code up front. Accounts on amazon.es with a phone number and passkeys
+get other pages in between (a passkey/OTP/password chooser, a 'where to send the code'
+picker), and an SMS code only exists once Amazon has accepted the password.
 
-It touches private attributes of ``aioamazondevices.login`` (``_oauth_login``,
-``_http_wrapper``, ``_get_inputs_from_soup``, ``_get_request_from_soup``), so it is guarded
-and fails with a clear message if the library changes.
+``install`` replaces the library's ``_login_mode_interactive_oauth`` on one login object with
+a small page loop that handles those pages and asks for the code when Amazon shows the code
+page. It touches private attributes of ``aioamazondevices.login``; they are checked up front
+and pinned by tests.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from yarl import URL
+
 _LOGGER = logging.getLogger(__name__)
 
 OTP_INPUT_ID = "auth-mfa-otpcode"
-# Page where Amazon asks which phone (or method) should receive the code.
+PASSWORD_CHOICE_FORM_ID = "sign_in_with_password_form"
 SELECT_DEVICE_FORM_IDS = ("auth-select-device-form", "auth-mfa-form")
 SELECT_DEVICE_RADIO = "otpDeviceContext"
-_REQUIRED = ("_oauth_login", "_http_wrapper", "_get_inputs_from_soup", "_get_request_from_soup")
+MAX_PAGES = 8
+_REQUIRED = ("_oauth_login", "_http_wrapper", "_create_code_verifier", "_check_login_error",
+             "_extract_code_from_url", "_session_state_data", "_login_mode_interactive_oauth")
 
 AskCode = Callable[[], Awaitable[str]]
 
 
 class SmsLoginUnsupported(RuntimeError):
-    """The library or Amazon page does not look like what this hook expects."""
+    """The library or the Amazon page does not look like what this flow expects."""
 
 
 def _page_title(soup: Any) -> str:
@@ -38,67 +44,103 @@ def _page_title(soup: Any) -> str:
     return title.get_text(strip=True) if title else "unknown"
 
 
-async def _choose_sms_device(login: Any, url: Any, soup: Any) -> tuple[Any, Any]:
-    """Submit the 'where should we send the code?' page with its first SMS option."""
-    form = None
-    for form_id in SELECT_DEVICE_FORM_IDS:
-        form = soup.find("form", id=form_id)
-        if form is not None and form.find("input", {"name": SELECT_DEVICE_RADIO}):
-            break
-        form = None
-    if form is None:
-        return url, soup
-    options = form.find_all("input", {"name": SELECT_DEVICE_RADIO})
-    sms = [o for o in options if "sms" in (o.get("value") or "").lower()] or options
-    method, action = login._get_request_from_soup(soup, url)
-    inputs = login._get_inputs_from_soup(soup)
-    inputs[SELECT_DEVICE_RADIO] = sms[0].get("value")
-    _LOGGER.info("Asking Amazon to send the code by SMS")
-    new_soup, resp = await login._http_wrapper.session_request(
-        method=method, url=action, input_data=inputs)
-    return resp.url, new_soup
+def _form_inputs(form: Any) -> dict[str, str]:
+    inputs: dict[str, str] = {}
+    for field in form.find_all("input"):
+        name = field.get("name")
+        if not name or field.get("type") in ("submit", "button", "image"):
+            continue
+        if field.get("type") in ("radio", "checkbox") and not field.has_attr("checked"):
+            continue
+        inputs[name] = field.get("value") or ""
+    return inputs
 
 
-def install(login: Any, ask_code: AskCode, debug_dir: Path | None = None) -> None:
-    """Hook ``login`` (an ``AmazonLogin``) so the OTP is requested when Amazon asks for it."""
+async def _submit(login: Any, base_url: Any, form: Any, extra: dict[str, str]) -> tuple[Any, Any]:
+    action = form.get("action") or str(base_url)
+    method = (form.get("method") or "post").upper()
+    url = URL(str(base_url)).join(URL(action))
+    data = _form_inputs(form)
+    data.update(extra)
+    soup, resp = await login._http_wrapper.session_request(method=method, url=url, input_data=data)
+    return soup, resp.url
+
+
+def _has_auth_code(login: Any, url: Any) -> str | None:
+    try:
+        return login._extract_code_from_url(URL(str(url)))
+    except Exception:  # noqa: BLE001 - the library raises CannotAuthenticate when absent
+        return None
+
+
+def install(login: Any, ask_code: AskCode, debug_dir: Path | None = None,
+            otp_code: str = "") -> None:
+    """Replace ``login._login_mode_interactive_oauth`` with the page loop."""
     missing = [name for name in _REQUIRED if not hasattr(login, name)]
     if missing:
         raise SmsLoginUnsupported(
             f"aioamazondevices changed (missing {', '.join(missing)}); use an authenticator app")
 
-    original_oauth_login = login._oauth_login
-    wrapper = login._http_wrapper
-    original_request = wrapper.session_request
-    state: dict[str, str] = {}
+    async def interactive_oauth(_otp_code: str = "") -> dict[str, Any]:
+        code_verifier = login._create_code_verifier()
+        url, soup = await login._oauth_login(code_verifier)
+        password = login._session_state_data.login_password
+        sent_password = chose_password = chose_sms = sent_code = False
 
-    async def oauth_login(*args: Any, **kwargs: Any) -> tuple[Any, Any]:
-        url, soup = await original_oauth_login(*args, **kwargs)
-        url, soup = await _choose_sms_device(login, url, soup)
-        if soup.find("input", id=OTP_INPUT_ID) is None:
-            if debug_dir is not None:
-                _save_debug_page(debug_dir, soup)
-            raise SmsLoginUnsupported(
-                f"Amazon showed '{_page_title(soup)}' instead of the code page "
-                "(captcha, app approval or another method)")
-        state["code"] = (await ask_code()).strip()
-        if not state["code"]:
-            raise SmsLoginUnsupported("No code entered")
-        return url, soup
+        for _ in range(MAX_PAGES):
+            if code := _has_auth_code(login, url):
+                return {"authorization_code": code, "code_verifier": code_verifier,
+                        "domain": login._session_state_data.domain}
+            login._check_login_error(soup)
 
-    async def session_request(*args: Any, **kwargs: Any) -> Any:
-        data = kwargs.get("input_data")
-        if isinstance(data, dict) and "mfaSubmit" in data and state.get("code"):
-            data["otpCode"] = state["code"]
-        return await original_request(*args, **kwargs)
+            pw_field = soup.find("input", {"name": "password"})
+            chooser = soup.find("form", id=PASSWORD_CHOICE_FORM_ID)
+            otp_field = soup.find("input", id=OTP_INPUT_ID)
+            device_form = next((f for f in (soup.find("form", id=i) for i in SELECT_DEVICE_FORM_IDS)
+                                if f is not None and f.find("input", {"name": SELECT_DEVICE_RADIO})),
+                               None)
 
-    login._oauth_login = oauth_login
-    wrapper.session_request = session_request
+            if pw_field is not None and not sent_password:
+                _LOGGER.info("Sending the password")
+                soup, url = await _submit(login, url, pw_field.find_parent("form"),
+                                          {"password": password})
+                sent_password = True
+            elif chooser is not None and not chose_password:
+                _LOGGER.info("Choosing 'sign in with password'")
+                soup, url = await _submit(login, url, chooser, {})
+                chose_password = True
+            elif device_form is not None and not chose_sms:
+                options = device_form.find_all("input", {"name": SELECT_DEVICE_RADIO})
+                sms = [o for o in options if "sms" in (o.get("value") or "").lower()] or options
+                _LOGGER.info("Asking Amazon to send the code by SMS")
+                soup, url = await _submit(login, url, device_form,
+                                          {SELECT_DEVICE_RADIO: sms[0].get("value") or ""})
+                chose_sms = True
+            elif otp_field is not None and not sent_code:
+                code = otp_code.strip() or (await ask_code()).strip()
+                if not code:
+                    raise SmsLoginUnsupported("No code entered")
+                soup, url = await _submit(login, url, otp_field.find_parent("form"),
+                                          {"otpCode": code, "mfaSubmit": "Submit",
+                                           "rememberDevice": "false"})
+                sent_code = True
+            else:
+                break
+
+        if code := _has_auth_code(login, url):
+            return {"authorization_code": code, "code_verifier": code_verifier,
+                    "domain": login._session_state_data.domain}
+        login._check_login_error(soup)
+        if debug_dir is not None:
+            _save_debug_page(debug_dir, soup)
+        raise SmsLoginUnsupported(f"Amazon showed '{_page_title(soup)}', which this login "
+                                  "does not handle (captcha, app approval or another method)")
+
+    login._login_mode_interactive_oauth = interactive_oauth
 
 
 def _save_debug_page(debug_dir: Path, soup: Any) -> None:
-    """Keep the unexpected page (owner-only) so the form ids can be checked."""
-    import os
-
+    """Keep the unexpected page (owner-only) so its forms can be checked."""
     path = debug_dir / "login-unexpected-page.html"
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
