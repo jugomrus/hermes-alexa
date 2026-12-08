@@ -138,7 +138,30 @@ def test_unexpected_page_raises_and_saves(tmp_path):
     assert (tmp_path / "login-unexpected-page.html").exists()
 
 
+def test_landing_404_with_code_is_tolerated():
+    class R:
+        def __init__(self, status, url):
+            self.status, self.url = status, URL(url)
+
+    class W:
+        async def _ignore_ap_signin_error(self, response):
+            return False
+
+    w = W()
+    sms_login._tolerate_landing_404(w)
+    assert run(w._ignore_ap_signin_error(R(404, DONE)))
+    assert not run(w._ignore_ap_signin_error(R(404, BASE)))
+    assert not run(w._ignore_ap_signin_error(R(500, DONE)))
+
+
 def test_library_still_has_the_hooked_attributes():
+    from aioamazondevices.http_wrapper import AmazonHttpWrapper
+
+    assert hasattr(AmazonHttpWrapper, "_ignore_ap_signin_error")
+    _check_login_attrs()
+
+
+def _check_login_attrs():
     from aioamazondevices.login import AmazonLogin
 
     for name in ("_oauth_login", "_create_code_verifier", "_check_login_error",

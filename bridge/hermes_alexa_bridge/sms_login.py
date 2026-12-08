@@ -148,6 +148,27 @@ def install(login: Any, ask_code: AskCode, debug_dir: Path | None = None,
                                   "does not handle (captcha, app approval or another method)")
 
     login._login_mode_interactive_oauth = interactive_oauth
+    _tolerate_landing_404(login._http_wrapper)
+
+
+def _tolerate_landing_404(wrapper: Any) -> None:
+    """Accept the 404 of ``/ap/maplanding`` when its URL carries the authorization code.
+
+    The library already ignores that 404, but only when the request started at
+    ``/ap/signin``. After the 'verify it's you' page the request starts at
+    ``/ap/cvf/approval/verifyOtp`` and the same harmless 404 would abort the login.
+    """
+    original = getattr(wrapper, "_ignore_ap_signin_error", None)
+    if original is None:
+        return
+
+    async def ignore(response: Any) -> bool:
+        if await original(response):
+            return True
+        return (getattr(response, "status", None) == 404
+                and "openid.oa2.authorization_code" in getattr(response.url, "query", {}))
+
+    wrapper._ignore_ap_signin_error = ignore
 
 
 def _save_debug_page(debug_dir: Path, soup: Any) -> None:
