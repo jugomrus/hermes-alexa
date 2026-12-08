@@ -179,10 +179,16 @@ class AlexaAccount:
         await self.refresh_devices()
 
     async def login_interactive(self, session: ClientSession, email: str, password: str,
-                                otp_code: str, site: str | None = None) -> None:
+                                otp_code: str, site: str | None = None,
+                                ask_code=None) -> None:
+        """Log in. An empty ``otp_code`` with ``ask_code`` waits for an SMS code instead."""
         api = self._new_api(session, email, password, None)
         if site:
             self._select_site(api, site)
+        if not otp_code and ask_code is not None:
+            from .sms_login import install as install_sms_login
+
+            install_sms_login(api.login, ask_code, debug_dir=self.data_dir)
         self._login_data = await api.login.login_mode_interactive(otp_code)
         self._email, self._api = email, api
         self._persist()

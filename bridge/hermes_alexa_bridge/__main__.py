@@ -14,6 +14,7 @@ from aiohttp import ClientSession
 
 from .amazon import SITE_ENV, AlexaAccount, AlexaError
 from .server import DEFAULT_PORT, serve
+from .sms_login import SmsLoginUnsupported, ask_code_from_terminal
 
 
 async def _login(data_dir: Path, site: str | None = None) -> int:
@@ -25,10 +26,14 @@ async def _login(data_dir: Path, site: str | None = None) -> int:
     email = input("Amazon email: ").strip()
     password = getpass.getpass("Amazon password (hidden): ")
     # Ask for the code last: authenticator codes expire in ~30 s.
-    otp = input("Code from your authenticator app: ").strip()
+    otp = input("Code from your authenticator app (leave empty to get an SMS instead): ").strip()
+    if not otp:
+        print("Amazon will send the code by SMS after checking your password; "
+              "you will be asked for it then.")
     account = AlexaAccount(data_dir)
     async with ClientSession() as session:
-        await account.login_interactive(session, email, password, otp, site=site or None)
+        await account.login_interactive(session, email, password, otp, site=site or None,
+                                        ask_code=None if otp else ask_code_from_terminal)
         print(f"Logged in to {account.site}. Echo devices:")
         for d in account.devices():
             print(f"  - {d.name} ({d.model}, {'online' if d.online else 'offline'})")
@@ -50,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return asyncio.run(_login(args.data_dir, args.site))
+    except SmsLoginUnsupported as exc:
+        print(f"SMS login not possible: {exc}", file=sys.stderr)
+        return 2
     except AlexaError as exc:
         print(f"Login failed: {exc}", file=sys.stderr)
         return 2
