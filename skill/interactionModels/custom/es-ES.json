@@ -1,0 +1,237 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "mi asistente",
+      "intents": [
+        {
+          "name": "PedidoIntent",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "PEDIDO"
+            }
+          ],
+          "samples": [
+            "{pedido}",
+            "pregunta {pedido}",
+            "pídele {pedido}",
+            "pídele que {pedido}",
+            "dile que {pedido}",
+            "dime {pedido}",
+            "cuéntame {pedido}",
+            "por favor {pedido}",
+            "quiero saber {pedido}",
+            "quiero {pedido}",
+            "necesito {pedido}"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": [
+            "adiós",
+            "basta",
+            "puedes parar"
+          ]
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "PEDIDO",
+          "values": [
+            {
+              "name": {
+                "value": "qué hora es"
+              }
+            },
+            {
+              "name": {
+                "value": "qué tiempo hará mañana"
+              }
+            },
+            {
+              "name": {
+                "value": "resume mis correos"
+              }
+            },
+            {
+              "name": {
+                "value": "qué tengo en la agenda hoy"
+              }
+            },
+            {
+              "name": {
+                "value": "recuérdame llamar al médico a las tres"
+              }
+            },
+            {
+              "name": {
+                "value": "busca el precio del dólar"
+              }
+            },
+            {
+              "name": {
+                "value": "cuál es la capital de australia"
+              }
+            },
+            {
+              "name": {
+                "value": "escribe un mensaje a juan diciendo que llego tarde"
+              }
+            },
+            {
+              "name": {
+                "value": "enciende el aire del salón"
+              }
+            },
+            {
+              "name": {
+                "value": "pon una música tranquila"
+              }
+            },
+            {
+              "name": {
+                "value": "traduce buenos días al inglés"
+              }
+            },
+            {
+              "name": {
+                "value": "cuánto es el veinte por ciento de trescientos"
+              }
+            },
+            {
+              "name": {
+                "value": "comprueba si el servidor se ha caído"
+              }
+            },
+            {
+              "name": {
+                "value": "lee el último mensaje de telegram"
+              }
+            },
+            {
+              "name": {
+                "value": "apunta que tengo que comprar leche"
+              }
+            },
+            {
+              "name": {
+                "value": "crea una tarea para mañana"
+              }
+            },
+            {
+              "name": {
+                "value": "cuál es la próxima reunión"
+              }
+            },
+            {
+              "name": {
+                "value": "cuéntame una curiosidad"
+              }
+            },
+            {
+              "name": {
+                "value": "abre una incidencia"
+              }
+            },
+            {
+              "name": {
+                "value": "estado del despliegue"
+              }
+            },
+            {
+              "name": {
+                "value": "busca un restaurante cerca de casa"
+              }
+            },
+            {
+              "name": {
+                "value": "explica qué es una api"
+              }
+            },
+            {
+              "name": {
+                "value": "envía un resumen del día a mi telegram"
+              }
+            },
+            {
+              "name": {
+                "value": "cuántos días faltan para navidad"
+              }
+            },
+            {
+              "name": {
+                "value": "agenda una reunión con rejane el viernes a las diez"
+              }
+            },
+            {
+              "name": {
+                "value": "qué has hecho hoy"
+              }
+            },
+            {
+              "name": {
+                "value": "continúa la tarea de ayer"
+              }
+            },
+            {
+              "name": {
+                "value": "cancela el recordatorio de las cinco"
+              }
+            },
+            {
+              "name": {
+                "value": "sí"
+              }
+            },
+            {
+              "name": {
+                "value": "no"
+              }
+            },
+            {
+              "name": {
+                "value": "gracias"
+              }
+            },
+            {
+              "name": {
+                "value": "puedes enviarlo"
+              }
+            },
+            {
+              "name": {
+                "value": "haz un resumen de las noticias de tecnología"
+              }
+            },
+            {
+              "name": {
+                "value": "cuál fue el resultado del partido del sevilla"
+              }
+            },
+            {
+              "name": {
+                "value": "revisa mi bandeja de entrada y dime si hay algo urgente"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

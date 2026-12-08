@@ -17,13 +17,29 @@
             "agente",
             "assistente"
           ]
+        },
+        "es-ES": {
+          "name": "Mi asistente",
+          "summary": "Habla con tu Hermes Agent a través de Alexa.",
+          "description": "Skill personal: lleva lo que le pides a tu Hermes Agent y dice la respuesta en el mismo Echo. Si tarda, el Echo te avisa cuando esté listo.",
+          "examplePhrases": [
+            "Alexa, abre mi asistente",
+            "Alexa, pídele a mi asistente que resuma mis correos",
+            "Alexa, pregunta a mi asistente qué tengo en la agenda"
+          ],
+          "keywords": [
+            "hermes",
+            "agente",
+            "asistente"
+          ]
         }
       },
       "isAvailableWorldwide": false,
       "distributionCountries": [
-        "BR"
+        "BR",
+        "ES"
       ],
-      "testingInstructions": "Skill pessoal em desenvolvimento, para uso do dono.",
+      "testingInstructions": "Skill pessoal em desenvolvimento, para uso do dono. / Skill personal en desarrollo, para uso del propietario.",
       "category": "ORGANIZERS_AND_ASSISTANTS"
     },
     "apis": {

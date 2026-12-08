@@ -50,7 +50,9 @@ conversations and uses the Alexa tools: no terminal, code or files unless you ch
 
 ## Install
 
-Requires [uv](https://docs.astral.sh/uv/) (bundled with Hermes on Windows) and an Amazon
+Requires [uv](https://docs.astral.sh/uv/) (bundled with Hermes on Windows) or, without uv
+(e.g. Termux on Android), a Hermes running on Python >= 3.13 (the bridge venv is then created
+with `python -m venv` + pip), and an Amazon
 account whose 2-step verification uses an **authenticator app** (SMS is not supported).
 
 ```bash
@@ -63,9 +65,12 @@ hermes alexa say "Hello from Hermes"
 Your password is never stored; only the Amazon session, in
 `<hermes home>/plugin-data/hermes-alexa/` (treat it like a password).
 
+Amazon site: `hermes alexa login --site es` (or `HERMES_ALEXA_SITE=es`, or answer the prompt)
+signs in on amazon.es; the default is amazon.com, and the library then follows your account's region.
+
 ## How it works
 
-A small bridge process (Python 3.13, its own venv) keeps your Amazon session and listens
+A small bridge process (Python >= 3.13, its own venv) keeps your Amazon session and listens
 on `127.0.0.1` with a token; the plugin starts it on demand. It uses
 [aioamazondevices](https://github.com/chemelli74/aioamazondevices), the library behind
 Home Assistant's official *Alexa Devices* integration. Amazon's API is unofficial and can

@@ -29,6 +29,18 @@ STRINGS = {
         "deferred": "Tô vendo. Já te aviso por aqui.",
         "unavailable": "O Hermes não está disponível agora.",
     },
+    "es": {
+        "launch": "¡Hola! ¿Qué quieres pedirle a Hermes?",
+        "reprompt": "Dime.",
+        "more": "¿Algo más?",
+        "empty": "¿Qué quieres pedirle a Hermes?",
+        "help": ("Solo dime lo que necesitas, por ejemplo: pídele a Hermes Agent que resuma mis correos. "
+                 "Si tarda, te aviso aquí cuando esté listo. ¿Qué quieres pedir?"),
+        "stop": "Hasta luego.",
+        "fallback": "No te he entendido. ¿Puedes repetirlo?",
+        "deferred": "Estoy en ello. Te aviso por aquí.",
+        "unavailable": "Hermes no está disponible ahora mismo.",
+    },
     "en": {
         "launch": "Hi! What do you want to ask Hermes?",
         "reprompt": "Go ahead.",

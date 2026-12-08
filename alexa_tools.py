@@ -44,7 +44,7 @@ ALEXA_COMMAND_SCHEMA = _schema(
     "alexa_command",
     "Give Alexa a command as if the user had spoken it to the Echo: smart-home devices "
     "(lights, plugs, TV), timers, alarms, music, weather, Alexa skills. Write it the way a "
-    "person would say it, in the Echo's language (e.g. 'apaga a luz da sala'). Alexa answers "
+    "person would say it, in the Echo's language (e.g. 'turn off the living room light', 'apaga la luz del salón'). Alexa answers "
     "out loud on the Echo; that spoken answer is NOT returned to you.",
     {"command": {"type": "string", "description": "The command, without the wake word"},
      "device": _DEVICE},
