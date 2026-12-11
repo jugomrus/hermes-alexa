@@ -159,6 +159,28 @@ class AlexaAdapter(BasePlatformAdapter):
             return SendResult(success=True, message_id=uuid.uuid4().hex)
         return await self._announce(chat_id, content)
 
+    async def send_slash_confirm(self, chat_id: str, title: str, message: str, session_key: str,
+                                 confirm_id: str, metadata: dict[str, Any] | None = None) -> SendResult:
+        """Voice has no buttons, and the only slash command an Echo ever sends is the ``/new`` the
+        user just asked for out loud ("nueva conversación"): that request is the confirmation.
+        Approve it once, in the background (the gateway registered the prompt before calling us),
+        and hand the outcome to the waiting request instead of announcing it."""
+        from approval import slash_confirm
+
+        async def approve() -> None:
+            outcome = await slash_confirm.resolve(session_key, confirm_id, "once")
+            logger.info("Alexa: approved %s on %s: %.120s", title or "slash command", chat_id,
+                        outcome or "(nothing)")
+            waiting = self._waiting.get(chat_id)
+            if waiting and waiting.open:
+                waiting.parts.append(outcome or "")
+                waiting.arrived.set()
+
+        task = asyncio.create_task(approve())
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        return SendResult(success=True, message_id=uuid.uuid4().hex)
+
     async def _announce(self, chat_id: str, content: str) -> SendResult:
         text = skill.speakable(content)
         if not text:
@@ -207,7 +229,9 @@ class AlexaAdapter(BasePlatformAdapter):
         if turn.kind == "reset":
             # The gateway's own /new reply (session info, tips) is for screens: catch it in
             # the wait, so it is never announced, and say a short line instead.
-            await self._ask_hermes(dataclasses.replace(turn, text="/new"), started)
+            said = await self._ask_hermes(dataclasses.replace(turn, text="/new"), started)
+            logger.info("Alexa: /new on %s; gateway replied: %.200s", turn.chat_id,
+                        said or "(nothing in time)")
             return skill.response(say("reset"), end=False, reprompt=say("reprompt"),
                                   conversation=True)
         if turn.kind != "ask":
