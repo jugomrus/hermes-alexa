@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import logging
 import uuid
@@ -203,6 +204,12 @@ class AlexaAdapter(BasePlatformAdapter):
         if turn.kind in ("help", "empty", "fallback"):
             return skill.response(say(turn.kind), end=False, reprompt=say("reprompt"),
                                   conversation=turn.conversation)
+        if turn.kind == "reset":
+            # The gateway's own /new reply (session info, tips) is for screens: catch it in
+            # the wait, so it is never announced, and say a short line instead.
+            await self._ask_hermes(dataclasses.replace(turn, text="/new"), started)
+            return skill.response(say("reset"), end=False, reprompt=say("reprompt"),
+                                  conversation=True)
         if turn.kind != "ask":
             return skill.response(say("fallback"), end=False, conversation=turn.conversation)
         reply = await self._ask_hermes(turn, started)

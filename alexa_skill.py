@@ -28,6 +28,7 @@ STRINGS = {
         "fallback": "Não entendi. Pode repetir?",
         "deferred": "Tô vendo. Já te aviso por aqui.",
         "unavailable": "O Hermes não está disponível agora.",
+        "reset": "Beleza, começamos uma conversa nova. O que você quer pedir pro Hermes?",
     },
     "es": {
         "launch": "¡Hola! ¿Qué quieres pedirle a Hermes?",
@@ -40,6 +41,7 @@ STRINGS = {
         "fallback": "No te he entendido. ¿Puedes repetirlo?",
         "deferred": "Estoy en ello. Te aviso por aquí.",
         "unavailable": "Hermes no está disponible ahora mismo.",
+        "reset": "Vale, empezamos una conversación nueva. ¿Qué quieres pedirle a Hermes?",
     },
     "en": {
         "launch": "Hi! What do you want to ask Hermes?",
@@ -52,10 +54,44 @@ STRINGS = {
         "fallback": "Sorry, I didn't get that. Can you say it again?",
         "deferred": "On it. I'll let you know here.",
         "unavailable": "Hermes is not available right now.",
+        "reset": "Okay, starting a new conversation. What do you want to ask Hermes?",
     },
 }
 
 _STOP = {"AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NoIntent"}
+
+# Said on its own, any of these starts a fresh Hermes conversation (the gateway's /new).
+# Compared after _normalize, so accents, case and punctuation do not matter.
+_RESET_PHRASES = frozenset({
+    # es
+    "nueva conversacion", "conversacion nueva", "empieza una conversacion nueva",
+    "empieza una nueva conversacion", "empezar una conversacion nueva", "empieza de cero",
+    "empezar de cero", "empecemos de cero", "empieza de nuevo", "borra la conversacion",
+    "olvida la conversacion", "reinicia la conversacion",
+    # pt
+    "nova conversa", "conversa nova", "comeca uma conversa nova", "comeca uma nova conversa",
+    "comecar de novo", "comeca de novo", "recomecar", "apaga a conversa",
+    # en
+    "new conversation", "start a new conversation", "start over", "start fresh",
+    "reset the conversation", "clear the conversation",
+})
+_LEADING_ARTICLES = ("una ", "un ", "uma ", "um ", "a ")
+
+
+def _normalize(text: str) -> str:
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    words = re.sub(r"[^a-z0-9 ]+", " ", plain.lower()).split()
+    return " ".join(words)
+
+
+def is_reset(text: str) -> bool:
+    """The whole request asks for a new conversation ("quiero una conversación nueva" reaches
+    us as "una conversación nueva": the carrier phrase is the model's, the article is not)."""
+    phrase = _normalize(text)
+    for article in _LEADING_ARTICLES:
+        if phrase.startswith(article) and phrase[len(article):] in _RESET_PHRASES:
+            return True
+    return phrase in _RESET_PHRASES
 
 
 def say(locale: str, key: str) -> str:
@@ -72,7 +108,7 @@ def short_id(prefix: str, raw: str) -> str:
 class Turn:
     """One Alexa request, reduced to what the adapter needs."""
 
-    kind: str  # launch | ask | empty | help | stop | fallback | ended | other
+    kind: str  # launch | ask | reset | empty | help | stop | fallback | ended | other
     text: str
     chat_id: str  # one conversation per Echo
     user_id: str
@@ -100,7 +136,7 @@ def parse(request: dict[str, Any]) -> Turn:
         name = intent.get("name")
         if name == ASK_INTENT:
             text = str(((intent.get("slots") or {}).get(ASK_SLOT) or {}).get("value") or "").strip()
-            kind = "ask" if text else "empty"
+            kind = ("reset" if is_reset(text) else "ask") if text else "empty"
         elif name in _STOP:
             kind = "stop"
         elif name == "AMAZON.HelpIntent":

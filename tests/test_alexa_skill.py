@@ -26,6 +26,22 @@ def test_parse_kinds(request_, kind, text):
     assert (turn.kind, turn.text) == (kind, text)
 
 
+@pytest.mark.parametrize("text", [
+    "nueva conversación", "Nueva conversación.", "una conversación nueva", "empieza de cero",
+    "nova conversa", "começar de novo", "Start over", "a new conversation",
+])
+def test_asking_for_a_new_conversation_is_a_reset(text):
+    assert parse(alexa_request(text=text)).kind == "reset"
+
+
+@pytest.mark.parametrize("text", [
+    "busca una nueva conversación entre Sánchez y Feijóo", "qué es una conversación nueva",
+    "empieza de cero el contador", "new conversation starters",
+])
+def test_a_request_that_only_mentions_a_new_conversation_goes_to_hermes(text):
+    assert parse(alexa_request(text=text)).kind == "ask"
+
+
 def test_ids_are_short_and_stable():
     turn = parse(alexa_request(text="oi"))
     assert turn.chat_id == short_id("echo", "amzn1.ask.device.TESTDEVICE")

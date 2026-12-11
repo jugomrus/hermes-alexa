@@ -141,6 +141,18 @@ def test_open_skill_starts_a_conversation_that_stays_open(announced):
     assert answer["response"]["reprompt"]["outputSpeech"]["text"] == "Mais alguma coisa?"
 
 
+def test_new_conversation_sends_new_and_keeps_its_reply_off_the_echo(announced):
+    adapter = make_adapter()
+    hermes = Hermes(adapter, [("✨ Session reset! Started a fresh session.\n\nTip: ...", None)])
+    [(_, answer)] = run(adapter, alexa_request(text="nueva conversación", locale="es-ES"),
+                        after=0.05)
+    assert [event.text for event in hermes.events] == ["/new"]
+    assert speech(answer).startswith("Vale, empezamos una conversación nueva.")
+    assert answer["response"]["shouldEndSession"] is False
+    assert answer["sessionAttributes"]["conversation"]
+    assert announced["announce"] == []
+
+
 @pytest.mark.parametrize("request_, expected, ends", [
     (alexa_request(intent="AMAZON.StopIntent"), "Até mais.", True),
     (alexa_request(intent="AMAZON.HelpIntent"), "É só falar", False),
