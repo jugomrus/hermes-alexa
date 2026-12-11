@@ -29,6 +29,9 @@ def test_parse_kinds(request_, kind, text):
 @pytest.mark.parametrize("text", [
     "nueva conversación", "Nueva conversación.", "una conversación nueva", "empieza de cero",
     "nova conversa", "começar de novo", "Start over", "a new conversation",
+    # as Alexa transcribes Spanish: "una" comes back as "1"
+    "1 nueva conversación", "inicie 1 nueva conversación", "por favor empieza una conversación nueva",
+    "otra conversación nueva",
 ])
 def test_asking_for_a_new_conversation_is_a_reset(text):
     assert parse(alexa_request(text=text)).kind == "reset"
@@ -37,6 +40,7 @@ def test_asking_for_a_new_conversation_is_a_reset(text):
 @pytest.mark.parametrize("text", [
     "busca una nueva conversación entre Sánchez y Feijóo", "qué es una conversación nueva",
     "empieza de cero el contador", "new conversation starters",
+    "inicie 1 nueva conversación con mi jefe en Teams", "1 conversación",
 ])
 def test_a_request_that_only_mentions_a_new_conversation_goes_to_hermes(text):
     assert parse(alexa_request(text=text)).kind == "ask"

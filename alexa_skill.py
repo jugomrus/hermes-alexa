@@ -75,7 +75,15 @@ _RESET_PHRASES = frozenset({
     "new conversation", "start a new conversation", "start over", "start fresh",
     "reset the conversation", "clear the conversation",
 })
-_LEADING_ARTICLES = ("una ", "un ", "uma ", "um ", "a ")
+# Lead-in words dropped before matching: articles (Alexa writes "una" as "1"), politeness and
+# verbs, so "inicia 1 nueva conversación" or "por favor empieza una conversación nueva" match.
+_LEAD_INS = frozenset({
+    "1", "una", "un", "uma", "um", "a", "la", "el", "por", "favor", "please",
+    "inicia", "inicie", "iniciar", "empieza", "empiece", "empezar", "comienza", "comience",
+    "comenzar", "abre", "abra", "abrir", "crea", "cree", "crear", "haz", "quiero", "otra",
+    "comeca", "comece", "comecar", "cria", "quero", "outra",
+    "start", "begin", "open", "make", "another",
+})
 
 
 def _normalize(text: str) -> str:
@@ -85,13 +93,16 @@ def _normalize(text: str) -> str:
 
 
 def is_reset(text: str) -> bool:
-    """The whole request asks for a new conversation ("quiero una conversación nueva" reaches
-    us as "una conversación nueva": the carrier phrase is the model's, the article is not)."""
-    phrase = _normalize(text)
-    for article in _LEADING_ARTICLES:
-        if phrase.startswith(article) and phrase[len(article):] in _RESET_PHRASES:
+    """The whole request asks for a new conversation: a reset phrase, optionally after lead-in
+    words ("inicia 1 nueva conversación"). Anything after the phrase makes it a normal request."""
+    words = _normalize(text).split()
+    if " ".join(words) in _RESET_PHRASES:
+        return True
+    while words and words[0] in _LEAD_INS:
+        words = words[1:]
+        if " ".join(words) in _RESET_PHRASES:
             return True
-    return phrase in _RESET_PHRASES
+    return False
 
 
 def say(locale: str, key: str) -> str:
